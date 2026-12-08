@@ -4,13 +4,12 @@ import {
   useEffect,
   useLayoutEffect,
   useRef,
+  useState,
   useCallback,
   useImperativeHandle,
   forwardRef,
 } from "react";
-
-const TURNSTILE_SCRIPT_URL =
-  "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+import { TURNSTILE_SCRIPT_URL } from "@/lib/turnstile";
 
 export interface TurnstileRef {
   reset: () => void;
@@ -35,32 +34,65 @@ declare global {
   }
 }
 
+// One shared script load per page. Phase turnstile-csp-soft-nav: a failed
+// load (blocked by CSP, an ad or script blocker, the network, a stalled
+// request, or a response that loads without defining the API) now rejects
+// every waiting widget instead of leaving them waiting forever, and clears
+// itself so a later mount retries.
+let scriptLoad: Promise<void> | null = null;
+
+// A stalled request fires neither load nor error. Treat it as failed after
+// this long so the form shows the reload message instead of a dead button.
+const SCRIPT_TIMEOUT_MS = 15_000;
+
 function loadScript(): Promise<void> {
-  return new Promise((resolve, reject) => {
-    if (window.turnstile) {
-      resolve();
-      return;
-    }
-    const existing = document.querySelector(
-      `script[src^="https://challenges.cloudflare.com/turnstile"]`,
-    );
-    if (existing) {
-      existing.addEventListener("load", () => resolve());
-      return;
-    }
+  if (window.turnstile) return Promise.resolve();
+  if (scriptLoad) return scriptLoad;
+  scriptLoad = new Promise<void>((resolve, reject) => {
+    // Drop any tag left by an earlier failed attempt. Removing a tag does not
+    // cancel its request: after a timeout the old script may still arrive and
+    // run, and once it defines window.turnstile later loads resolve at once.
+    document.querySelector(`script[src="${TURNSTILE_SCRIPT_URL}"]`)?.remove();
     const script = document.createElement("script");
+    let settled = false;
+
+    // Late load or error events after settling are ignored. fail only runs
+    // asynchronously (timer, load or error event), after timer is assigned.
+    const fail = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      script.remove();
+      scriptLoad = null;
+      reject(new Error("Failed to load Turnstile script"));
+    };
+    const timer = setTimeout(fail, SCRIPT_TIMEOUT_MS);
     script.src = TURNSTILE_SCRIPT_URL;
     script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Failed to load Turnstile script"));
+    script.onload = () => {
+      if (settled) return;
+      if (!window.turnstile) {
+        fail();
+        return;
+      }
+      settled = true;
+      clearTimeout(timer);
+      resolve();
+    };
+    script.onerror = fail;
     document.head.appendChild(script);
   });
+  return scriptLoad;
 }
 
 export const Turnstile = forwardRef<TurnstileRef, TurnstileProps>(
   function Turnstile({ onVerify, onExpire, onError }, ref) {
     const containerRef = useRef<HTMLDivElement>(null);
     const widgetIdRef = useRef<string | null>(null);
+    // Every form gates its submit button on a Turnstile token, so a widget
+    // that never loads would leave the button disabled with no explanation.
+    // This flag swaps the empty container for a visible message instead.
+    const [loadFailed, setLoadFailed] = useState(false);
 
     // Latest-ref pattern: the Turnstile widget captures its callbacks once
     // at render(), so these refs let it always call the newest props. The
@@ -107,18 +139,26 @@ export const Turnstile = forwardRef<TurnstileRef, TurnstileProps>(
 
       let mounted = true;
 
-      loadScript().then(() => {
-        if (!mounted || !containerRef.current || !window.turnstile) return;
+      loadScript()
+        .then(() => {
+          if (!mounted || !containerRef.current) return;
+          if (!window.turnstile) {
+            setLoadFailed(true);
+            return;
+          }
 
-        widgetIdRef.current = window.turnstile.render(containerRef.current, {
-          sitekey: siteKey,
-          callback: handleVerify,
-          "expired-callback": handleExpire,
-          "error-callback": handleError,
-          theme: "auto",
-          size: "normal",
+          widgetIdRef.current = window.turnstile.render(containerRef.current, {
+            sitekey: siteKey,
+            callback: handleVerify,
+            "expired-callback": handleExpire,
+            "error-callback": handleError,
+            theme: "auto",
+            size: "normal",
+          });
+        })
+        .catch(() => {
+          if (mounted) setLoadFailed(true);
         });
-      });
 
       return () => {
         mounted = false;
@@ -130,6 +170,24 @@ export const Turnstile = forwardRef<TurnstileRef, TurnstileProps>(
     }, [handleVerify, handleExpire, handleError]);
 
     if (!process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY) return null;
+
+    if (loadFailed) {
+      // A full reload fetches the page's own CSP and retries the script.
+      return (
+        <p role="alert" className="text-center text-sm text-error">
+          The security check could not load.{" "}
+          <button
+            type="button"
+            onClick={() => window.location.reload()}
+            className="rounded font-medium underline underline-offset-2 transition-colors hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent-gold focus-visible:ring-offset-2 focus-visible:ring-offset-bg-card"
+          >
+            Reload the page
+          </button>{" "}
+          to try again. If it keeps failing, a browser extension may be
+          blocking it.
+        </p>
+      );
+    }
 
     return <div ref={containerRef} className="flex justify-center" />;
   }

@@ -17,7 +17,10 @@
 //
 // This module must stay Edge-runtime safe (string constants and template
 // literals only, no Node APIs) because middleware imports it. next.config.ts
-// imports it by relative path — tsconfig path aliases do not apply there.
+// imports it by relative path — tsconfig path aliases do not apply there, so
+// this module's own imports must be relative too.
+
+import { TURNSTILE_ORIGIN } from "./turnstile";
 
 // THEME-FLASH HASH MAINTENANCE TRAP. Covers the inline IIFE in
 // `src/app/layout.tsx`. The hash is computed from the byte content between the
@@ -53,8 +56,8 @@ const COMMON_DIRECTIVES = [
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https:",
   "font-src 'self' data:",
-  `connect-src 'self' https://${SUPABASE_HOST} wss://${SUPABASE_HOST} https://challenges.cloudflare.com https://formspree.io https://va.vercel-scripts.com`,
-  "frame-src https://challenges.cloudflare.com https://www.youtube-nocookie.com",
+  `connect-src 'self' https://${SUPABASE_HOST} wss://${SUPABASE_HOST} ${TURNSTILE_ORIGIN} https://formspree.io https://va.vercel-scripts.com`,
+  `frame-src ${TURNSTILE_ORIGIN} https://www.youtube-nocookie.com`,
   "frame-ancestors 'none'",
   "form-action 'self'",
   "base-uri 'self'",
@@ -84,10 +87,19 @@ export function buildNonceCsp(nonce: string): string {
 // middleware invocation. va.vercel-scripts.com is allowed explicitly because,
 // without 'strict-dynamic', host allowlists in script-src apply again and the
 // Vercel Analytics / Speed Insights script must be permitted.
+//
+// Phase turnstile-csp-soft-nav. TURNSTILE_ORIGIN must be listed here too, for
+// two reasons. The newsletter form on public pages loads Turnstile under this
+// policy. And a client-side navigation (next/link or router.push) from a
+// public page to /login or /register keeps THIS policy, because the document
+// is never reloaded, so the nonce policy never applies to a login reached by
+// a click. Without it, Log In, Create Account and Subscribe stay disabled with
+// no error (2026-06-22 to 2026-12-08). tests/csp-turnstile.test.ts enforces
+// that every variant allows the widget.
 export function buildStaticCsp(): string {
   return [
     "default-src 'self'",
-    "script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com",
+    `script-src 'self' 'unsafe-inline' https://va.vercel-scripts.com ${TURNSTILE_ORIGIN}`,
     ...COMMON_DIRECTIVES,
   ].join("; ");
 }
