@@ -31,17 +31,32 @@ import { buildNonceCsp, REPORT_TO } from "@/lib/csp";
 //   - The static CSP + Report-To for public routes now ship from
 //     next.config.ts headers() (see the negative-lookahead source there),
 //     applied at the routing layer with zero function invocation.
-//   - The matcher below is now POSITIVE: middleware runs ONLY on /api/* (auth
-//     session refresh) and the nonce routes (per-request CSP + session). A
-//     request to any other path never invokes this function.
+//   - The matcher below is now POSITIVE: middleware runs ONLY on the API
+//     routes that need a session refresh (all of /api/* at the time; four
+//     cookie-session routes since middleware-api-cookie-routes, below) and
+//     the nonce routes (per-request CSP + session). A request to any other
+//     path never invokes this function.
 //   - Session-refresh consequence, accepted deliberately: a logged-in user
 //     browsing only public pages no longer gets a server-side token refresh
 //     on those requests. The header's auth state comes from the browser
 //     Supabase client (self-refreshing), and every route that actually READS
-//     the session server-side (/account, /login, /auth/*, /api/*) still runs
-//     updateSession here. A user whose refresh token expired mid-browse is
+//     the session server-side (/account, /login, /auth/*, and the four
+//     cookie-session API routes) still runs updateSession here. A user whose refresh token expired mid-browse is
 //     redirected to /login on their next /account visit, exactly as if they
 //     had arrived cold.
+//
+// Phase middleware-api-cookie-routes. The `/api/:path*` entry became the four
+// API routes that read the Supabase session from cookies (they import
+// src/lib/supabase/server): /api/account/delete, /api/cloud/usage-history,
+// /api/stripe/checkout and /api/stripe/portal. Every other API route
+// authenticates itself (desktop bearer token, licence key, Stripe signature,
+// cron secret) or is public, so updateSession there was a no-op that still
+// cost a middleware invocation on every desktop proxy, balance, licence and
+// voice call, every Stripe webhook, every CSP report and every plans fetch.
+// It also let a stale auth cookie add a cookie-clearing Set-Cookie to
+// /api/cloud/plans, which is now CDN-cached. CORS for /api/cloud/* comes from
+// next.config.ts headers() and never depended on middleware. A NEW API route
+// that reads the session from cookies must be added to the matcher below.
 //
 // The nonce flow itself is unchanged from Phase 7B-2:
 //   1. Generate a 128-bit cryptographically random nonce per request (Web
@@ -65,9 +80,11 @@ import { buildNonceCsp, REPORT_TO } from "@/lib/csp";
 // builders. The maintenance trap (regenerate on ANY edit to the layout inline
 // script) is documented there.
 //
-// SCOPE: API routes (/api/*) run this middleware so the auth flow can touch
-// their session. CSP is suppressed for /api/* — those routes return JSON, not
-// HTML, and a script-src directive is meaningless there.
+// SCOPE: the four cookie-session API routes in the matcher run this
+// middleware so the auth flow can refresh their session (see the
+// middleware-api-cookie-routes note above). CSP is suppressed for /api/*:
+// those routes return JSON, not HTML, and a script-src directive is
+// meaningless there.
 
 function generateNonce(): string {
   const bytes = new Uint8Array(16);
@@ -79,10 +96,9 @@ function generateNonce(): string {
 
 export async function middleware(request: NextRequest) {
   if (request.nextUrl.pathname.startsWith("/api")) {
-    // API routes still need the auth flow but do not need CSP. Skip nonce
-    // generation entirely — saves the random-bytes + base64 work on every
-    // /api/* request, which dominates the matched traffic for the cloud
-    // proxy and licence endpoints.
+    // The cookie-session API routes need the auth flow but not CSP, so skip
+    // nonce generation. Only the four routes listed in the matcher reach
+    // this branch; other /api/* paths never invoke middleware.
     return await updateSession(request);
   }
 
@@ -110,20 +126,31 @@ export async function middleware(request: NextRequest) {
 export const config = {
   matcher: [
     /*
-     * POSITIVE matcher (Phase middleware-matcher-fluid-cpu). Middleware runs
-     * ONLY on:
-     *   - /api/*                    auth session refresh, no CSP
+     * POSITIVE matcher (Phase middleware-matcher-fluid-cpu, narrowed for API
+     * routes in Phase middleware-api-cookie-routes). Middleware runs ONLY on:
+     *   - the four cookie-session   auth session refresh, no CSP
+     *     API routes (exact paths)
      *   - the nonce-CSP routes      /login, /register, /forgot-password,
      *                               /reset-password, /account, /auth
      *
      * `/x/:path*` matches both the bare segment `/x` and every subpath.
-     * Public/marketing/blog traffic, static assets, feeds, sitemaps, and RSC
-     * `.segments` prefetches never invoke this function; their CSP comes from
-     * next.config.ts headers(). If you add a new route that reads the Supabase
-     * session server-side or needs the nonce CSP, add it HERE and remove it
-     * from the exclusion lookahead in next.config.ts in the same commit.
+     * Public/marketing/blog traffic, static assets, feeds, sitemaps, RSC
+     * `.segments` prefetches and every other /api/* route never invoke this
+     * function; page CSP comes from next.config.ts headers().
+     *
+     * Adding routes:
+     *   - A new API route that reads the Supabase session from cookies
+     *     (imports src/lib/supabase/server): add its exact path HERE. No
+     *     next.config.ts change is needed; /api is already excluded from the
+     *     static CSP there.
+     *   - A new page route that reads the session server-side or needs the
+     *     nonce CSP: add it HERE and remove it from the exclusion lookahead in
+     *     next.config.ts in the same commit.
      */
-    "/api/:path*",
+    "/api/account/delete",
+    "/api/cloud/usage-history",
+    "/api/stripe/checkout",
+    "/api/stripe/portal",
     "/login/:path*",
     "/register/:path*",
     "/forgot-password/:path*",

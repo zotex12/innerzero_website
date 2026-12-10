@@ -72,8 +72,10 @@ const PERMISSIONS_POLICY = [
 //     no longer invokes middleware — that per-request invocation was the
 //     dominant consumer of the Vercel Hobby Fluid Active CPU allowance.
 //   - Auth/account routes get the per-request NONCE CSP from
-//     src/middleware.ts, whose matcher is now positive (/api/* + the nonce
-//     routes only).
+//     src/middleware.ts, whose matcher is positive: the nonce routes plus
+//     four cookie-session API routes (phase middleware-api-cookie-routes).
+//     The whole /api prefix stays excluded from the static CSP below either
+//     way: API responses are JSON and get no CSP.
 //
 // The two policies share every common directive via src/lib/csp.ts (imported
 // RELATIVELY here — tsconfig path aliases do not apply to next.config.ts).
