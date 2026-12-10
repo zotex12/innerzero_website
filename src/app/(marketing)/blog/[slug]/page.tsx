@@ -16,6 +16,13 @@ interface Props {
   params: Promise<{ slug: string }>;
 }
 
+// Unknown slugs 404 without a function render (phase
+// vercel-usage-prefetch-cache). Every post is an .mdx file present at build
+// and publishing is a deploy, so nothing valid is missed. Same as
+// features/[slug]. AI-invented slug redirects in next.config.ts run before
+// this and are unaffected.
+export const dynamicParams = false;
+
 export async function generateStaticParams() {
   const posts = getAllPosts();
   return posts.map((p) => ({ slug: p.slug }));

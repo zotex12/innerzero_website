@@ -13,8 +13,10 @@ import { SITE_AUTHOR } from "@/lib/constants";
 // it there while layout.tsx advertised it to crawlers, tripping the Google
 // Search Console "Indexed, though blocked by robots.txt" warning. /api/feed
 // now 308-redirects here (next.config.ts) so existing subscribers still work.
-
-export const revalidate = 3600;
+//
+// Built once per deploy (phase vercel-usage-prefetch-cache); see the note in
+// src/app/feed.xml/route.ts for why this is force-static, not revalidate.
+export const dynamic = "force-static";
 
 const FEED_TITLE = "InnerZero Blog";
 const FEED_DESCRIPTION =
@@ -103,7 +105,6 @@ export async function GET() {
       status: 200,
       headers: {
         "Content-Type": "application/feed+json; charset=utf-8",
-        "Cache-Control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
       },
     })
   );

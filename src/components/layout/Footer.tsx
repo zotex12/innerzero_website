@@ -1,4 +1,3 @@
-import Link from "next/link";
 import Image from "next/image";
 import { Logo } from "@/components/icons/Logo";
 import { GitHubIcon } from "@/components/icons/GitHubIcon";
@@ -13,6 +12,7 @@ import { TikTokIcon } from "@/components/icons/TikTokIcon";
 import { FacebookIcon } from "@/components/icons/FacebookIcon";
 import { KoFiIcon } from "@/components/icons/KoFiIcon";
 import { Container } from "@/components/ui/Container";
+import { HoverPrefetchLink } from "@/components/ui/HoverPrefetchLink";
 import { FOOTER_COLUMNS } from "@/lib/constants";
 
 // Community links live in the Footer rather than constants.ts so the
@@ -177,12 +177,13 @@ export function Footer() {
                           {link.label}
                         </a>
                       ) : (
-                        <Link
+                        // Hover/focus-only prefetch: see HoverPrefetchLink.
+                        <HoverPrefetchLink
                           href={link.href}
                           className="text-sm text-text-secondary transition-colors hover:text-text-primary"
                         >
                           {link.label}
-                        </Link>
+                        </HoverPrefetchLink>
                       )}
                     </li>
                   ))}

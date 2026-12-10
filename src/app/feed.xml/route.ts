@@ -8,10 +8,17 @@ import {
   xmlEscape,
 } from "@/lib/feeds";
 
-// Revalidate the feed hourly. Blog content is static at build time; this
-// lets newly-published posts appear in the feed within an hour of deploy
-// without requiring a full rebuild.
-export const revalidate = 3600;
+// Built once per deploy (phase vercel-usage-prefetch-cache). Posts are .mdx
+// files bundled at build time and every publish is a deploy, so the old
+// hourly `revalidate = 3600` regenerated identical output. Route handlers
+// are dynamic by default in Next 16 (route-handlers docs, "Caching"), so
+// force-static is required: dropping revalidate alone would render per
+// request. lastBuildDate below is therefore the build time. The response
+// sets no Cache-Control of its own: the old route-set s-maxage=3600 made the
+// CDN re-read the feed hourly even though it only changes on deploy. Note
+// getAllPostsForFeed hides future-dated posts, so that cutoff now applies at
+// build time (the blog scheduler only publishes posts dated today).
+export const dynamic = "force-static";
 
 const FEED_TITLE = "InnerZero Blog";
 const FEED_DESCRIPTION =
@@ -81,7 +88,6 @@ export async function GET() {
     status: 200,
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
     },
   });
 }

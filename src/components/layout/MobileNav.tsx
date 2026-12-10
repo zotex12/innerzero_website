@@ -142,8 +142,10 @@ export function MobileNav({ open, onOpenChange: setOpen }: MobileNavProps) {
 
           <div className="my-4 border-t border-border-default/50" />
 
+          {/* No prefetch: dynamic auth route, see HeaderAuth.tsx. */}
           <Link
             href={user ? "/account" : "/login"}
+            prefetch={false}
             onClick={close}
             className="flex items-center gap-2 rounded-lg px-4 py-3 text-base font-medium text-text-secondary transition-colors hover:text-text-primary hover:bg-bg-secondary"
           >

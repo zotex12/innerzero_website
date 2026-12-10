@@ -305,10 +305,21 @@ const nextConfig: NextConfig = {
           },
         ],
       },
+      // Phase vercel-usage-prefetch-cache. The favicon and /images/* (public/,
+      // no content hash in the URL) were max-age=0, so every full page load
+      // by a returning visitor re-checked each one against the CDN. One day
+      // keeps a replaced image visible within a day while cutting those
+      // repeat requests. Not immutable: these URLs are not versioned.
       {
         source: "/favicon.ico",
         headers: [
-          { key: "Cache-Control", value: "public, max-age=0, must-revalidate" },
+          { key: "Cache-Control", value: "public, max-age=86400, must-revalidate" },
+        ],
+      },
+      {
+        source: "/images/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=86400, must-revalidate" },
         ],
       },
       // Phase gsc-feed-noindex-headers. Google Search Console listed the

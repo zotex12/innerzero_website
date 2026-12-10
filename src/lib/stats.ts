@@ -7,7 +7,15 @@
 const REPO = "zotex12/innerzero-releases";
 const RELEASES_URL = `https://api.github.com/repos/${REPO}/releases?per_page=100`;
 const REQUEST_TIMEOUT_MS = 8000;
-const REVALIDATE_SECONDS = 3600;
+// Six hours (phase vercel-usage-prefetch-cache). This fetch's revalidate sets
+// the home page's ISR interval (SocialProofStrip renders in the Hero), and at
+// 3600 it regenerated / every hour. The strip shows a rounded download count
+// AND the latest release tag ("vX live"), so the interval is a trade-off: 6h
+// cuts home regenerations from 24 to 4 a day, while the version badge can lag
+// a desktop release by up to about 12h (fetch cache plus page ISR, both
+// stale-while-revalidate). Daily was rejected: a lag of a day or more on
+// release day. Noted in the innerzero-release-update skill's gotchas.
+const REVALIDATE_SECONDS = 21600;
 
 export interface StatsResponse {
   ok: boolean;

@@ -1,7 +1,9 @@
 import { RELEASES, type Release } from "@/app/(marketing)/changelog/page";
 import { SITE_URL, absoluteUrl, toRfc822, toRssCdata, xmlEscape } from "@/lib/feeds";
 
-export const revalidate = 3600;
+// Built once per deploy (phase vercel-usage-prefetch-cache): RELEASES is
+// bundled at build time. See src/app/feed.xml/route.ts for why force-static.
+export const dynamic = "force-static";
 
 const FEED_TITLE = "InnerZero Changelog";
 const FEED_DESCRIPTION = "Release notes and version history for InnerZero.";
@@ -78,7 +80,6 @@ export async function GET() {
     status: 200,
     headers: {
       "Content-Type": "application/rss+xml; charset=utf-8",
-      "Cache-Control": "public, max-age=0, s-maxage=3600, stale-while-revalidate=86400",
     },
   });
 }
